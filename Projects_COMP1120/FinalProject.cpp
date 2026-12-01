@@ -2,6 +2,7 @@
 #include <iostream>
 #include <string>
 #include <iomanip>
+#include <random>
 #include <windows.h>
 using namespace std;
 
@@ -16,9 +17,9 @@ const int _chart_height = 20;
 /**
  * Const scale for the internal graph. Sets the horizontal scale for readability.
  */
-//Do not set to value greater than 4 if running within IDE, due to console 80 char limit.
-//Must be greater than 2.
-const int _chart_width_mult = 4;
+//Do not set to value greater than 5 if running within IDE, due to console 80 char limit.
+//Must be 4 or greater.
+const int _chart_width_mult = 5;
 /**
  * Const scale for the internal graph, not the total chart size.
  */
@@ -42,7 +43,7 @@ HANDLE hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
  * _green_green\n
  * _yellow_yellow
  */
-const int _COLOURS = -1; //Null, tag lookup.
+const int _COLOURS = -1; //Dummy, tag lookup.
 const int _white_null = 7;
 const int _blue_null = 9;
 const int _green_null = 10;
@@ -51,27 +52,85 @@ const int _black_teal = 48;
 const int _green_green = 34;
 const int _yellow_yellow = 102;
 
+/**
+ * Function for generating a random int using uniform dist.
+ * @param min Minimum random range.
+ * @param max Maximum random range.
+ * @return Rand min-max.
+ */
+int dynRandom (int min, int max) {
+
+    random_device(random);
+    uniform_int_distribution <int> generate(min,max);
+    int randomInt = generate(random);
+    return randomInt;
+}
+
+/**
+ * Utility to fill array with random int elements for testing.
+ * @param inputArray Array to fill.
+ * @param ranMin Min to use in random range.
+ * @param ranMax Max to use in random range.
+ */
+void fillArray (int inputArray[], int arrLength, int ranMin, int ranMax) {
+
+    for (int i = 0; i < arrLength; i++) {
+        inputArray[i] = dynRandom(ranMin, ranMax);
+    }
+}
+
 
 //=============================
 
+//NOTES DELETE:
 
-//Input stepScale, if the input is 20 or less, set step to 1. Otherwise divide step by 20. Each value of step is
-// one vertical character to print. With decimal values, round to nearest int. Only print y labels every other.
-// Print an error label +- accuracy.
-
+//Input stepScale. Divide step by 20 to scale value range to chart size.
+// Print an error label +- stepScale (rounded up) for accuracy.
 //Y labels are printed every 4 rows. Scaled to the step. I.e chart height is Y 20. Max column is 30. Step scales to
 // 1.5. Y label printed is row times step. Row 4 prints as 6, row 20 as 30. Leave buffer room of 1-2 rows at top of chart.
-
-//X is measured in steps of 5 and labeled in steps of 10. One column width is 3 spaces (char + buffer either end).
-
-//Maintain scale at 10. Round up the step.
-//Printing graph, divide column count by the step. check if array element count for a column is equal to or greater than
-// the row level times the step. If so, print a character there.
-
+//X is measured in steps of 5 and labeled in steps of 10. One column width is minimum 4 spaces (2 char + buffer either end).
 //Score counts array length has const fixed length of 19 (20 elements).
 
-//IMPORTANT:
-// Split printing to properly colour different parts of stream output.
+/* TODO:
+ * Create function to get step value.
+ * Create function to sort data input array in ascending order (incporate into function for getting max for dual purpose?).
+ * Create function to iterate sorted array and increment scoreCount array element by appropriate position based on
+ * threshold to count number of scores within each threshold range (later extend if needed, with functions reading
+ * score dist data, such as n count of scores above 70, etc).
+ * Create function to calculate the mean of the data set, and set the multilier variable for normal dist.
+ * Create function to return state of whether data set mathces the 1-2-3 distribution range from mean.
+ * Create function to check the skew of the data set about the mean.
+ * Create function to calculate the other stat values.
+ * Finish function for printing the labels and data table below graph.
+ */
+
+
+
+
+//==========Calculation Utilities==========
+
+
+/**
+ * Function gets the element with the largest value.
+ * @return scoreCounts[n_MAX].
+ */
+int getMaxElement (int scoreCounts[], int arrLength) {
+
+    int storeMax = 0;
+
+    for (int i = 0; i < arrLength; i++) {
+        if (storeMax < scoreCounts[i]) {
+            storeMax = scoreCounts[i];
+        }
+    }
+    return storeMax;
+}
+
+
+
+
+//==========Print Utilities==========
+
 
 /**
  * Function tests whether each column of current row has graphable elements. Element magnitude of passed array
@@ -88,44 +147,72 @@ bool graphValue (int scoreCounts[], int row, int column, double stepScale) {
     }
     return false;
 }
-/**
- * Function gets the element with the largest value.
- * @return scoreCounts[i] MAX.
- */
-int getMaxElement (int scoreCounts[], int arrLength) {
-
-    int storeMax = 0;
-
-    for (int i = 0; i < arrLength; i++) {
-        if (storeMax < scoreCounts[i]) {
-            storeMax = scoreCounts[i];
-        }
-    }
-    return storeMax;
-}
 
 /**
- * Sets console text colour.
- * @param colourIndex: Pass enum colour constant.
- */
-void textColour(int colourIndex) {
-
-
-}
-/**
- * Prints the graph's ASCII art of the top and bottom.
+ * Prints the graph's ASCII art of the header.
  * @param yLabelBuffer: Pass y axis label buffer to insure alignment.
  * @param isBufferRow: True to print a blank row for readability.
  */
-void printChartHF (int yLabelBuffer, bool isBufferRow) {
+void printChartHead (int yLabelBuffer, bool isBufferRow) {
 
     if (isBufferRow == false) {
-        //cout << format("{:>{}} |{}|", "", yLabelBuffer, format("{:-^{}}", "", _chart_width)) << endl;
         cout << format("{:>{}} |{:-^{}}|", "", yLabelBuffer, "", _chart_width) << endl;
     } else {
         cout << format("{:>{}} |{:^{}}|", "", yLabelBuffer, "", _chart_width) << endl;
     }
 }
+
+/**
+ * Prints the graph's ASCII art of the footer.
+ * @param yLabelBuffer: Pass y axis label buffer to insure alignment.
+ * @param isBufferRow: True to print a blank row for readability.
+ */
+void printChartFoot (int yLabelBuffer, bool isBufferRow) {
+
+    if (isBufferRow == false) {
+        /*char charFill;
+        //cout << setw(yLabelBuffer + 3) << "| "; //Alignment offset.
+        cout << setw(yLabelBuffer + 3) << "  ";
+        for (int i = 1; i * _chart_width_mult <= _chart_width; i++) {
+            if (i % 2 != 0) {
+                //cout << setw(_chart_width_mult) << "|";
+                cout << setw(_chart_width_mult) << " ";
+                continue;
+            }
+            switch (i) {
+                case 2: charFill = 'F'; break;
+                case 12: charFill = 'D'; break;
+                case 14: charFill = 'C'; break;
+                case 16: charFill = 'B'; break;
+                case 18: charFill = 'A'; break;
+                default: charFill = ' ';
+            }
+            SetConsoleTextAttribute(hConsole, _blue_null);
+            //cout << format("{:^{}}", charFill, _chart_width_mult - 1);
+            cout << format("{:^{}}", charFill, _chart_width_mult);
+            SetConsoleTextAttribute(hConsole, _white_null);
+            //cout << '|';
+        }
+        cout << endl;*/
+    } else {
+        int score = 0;
+        cout << setw(yLabelBuffer + 3) << "| ";
+        for (int i = 1; i * _chart_width_mult <= _chart_width; i++) {
+            score += 5;
+            //Skip odd count to only print scores in multiples of 10.
+            if (i % 2 != 0) {
+                cout << setw(_chart_width_mult) << "|";
+                continue;
+            }
+            SetConsoleTextAttribute(hConsole, _blue_null);
+            cout << format("{:^{}}", score, _chart_width_mult - 1);
+            SetConsoleTextAttribute(hConsole, _white_null);
+            cout << '|';
+        }
+        cout << endl;
+    }
+}
+
 /**
  * Prints the graphed columns.
  * @param isLabelRow: Pass state of row % 4.
@@ -136,9 +223,17 @@ void printChartElement (bool isLabelRow, bool validElement) {
     if (validElement == true) {
         if (isLabelRow == true) {
             //Pass chart width multi to set width of histogram, subtract 2 for space between columns.
-            cout << format("-{:#^{}}-", "", _chart_width_mult - 2);
+            cout << '-';
+            SetConsoleTextAttribute(hConsole, _green_green);
+            cout << format("{:#^{}}", "", _chart_width_mult - 2);
+            SetConsoleTextAttribute(hConsole, _white_null);
+            cout << '-';
         } else {
-            cout << format(" {:#^{}} ", "", _chart_width_mult - 2);
+            cout << ' ';
+            SetConsoleTextAttribute(hConsole, _green_green);
+            cout << format("{:#^{}}", "", _chart_width_mult - 2);
+            SetConsoleTextAttribute(hConsole, _white_null);
+            cout << ' ';
         }
     } else {
         if (isLabelRow == true) {
@@ -148,6 +243,7 @@ void printChartElement (bool isLabelRow, bool validElement) {
         }
     }
 }
+
 /**
  * Handles all logic for printing chart/ graph.
  * @param scoreCounts: Pass array of score counts.
@@ -162,16 +258,19 @@ void printChart (int scoreCounts[], int arrLength, double stepScale, int scaleMa
     bool validElement;
     bool isLabelRow;
 
-    printChartHF(yLabelBuffer, false);
-    printChartHF(yLabelBuffer, true);
+    cout << setw(yLabelBuffer + 2) << ""; //Alignment offset.
+    SetConsoleTextAttribute(hConsole, _black_teal);
+    cout << format("{:^{}}", "Score Distribution", _chart_width) << endl << endl;
+    SetConsoleTextAttribute(hConsole, _white_null);
+    printChartHead(yLabelBuffer, false);
+    printChartHead(yLabelBuffer, true);
 
     for (int i = _chart_height; i > 0; i--) {
         if (i % 4 == 0) {
-
-            //=======================FIX THIS SHIT=============================
-
-            SetConsoleTextAttribute(hConsole, 0);
-            cout << format("{:>{}.2f} |", yLabel, yLabelBuffer);
+            SetConsoleTextAttribute(hConsole, _blue_null);
+            cout << format("{:>{}.2f}", yLabel, yLabelBuffer);
+            SetConsoleTextAttribute(hConsole, _white_null);
+            cout << " |";
             isLabelRow = true;
         } else {
             cout << format("{:>{}} |", "", yLabelBuffer);
@@ -186,8 +285,18 @@ void printChart (int scoreCounts[], int arrLength, double stepScale, int scaleMa
         cout << '|' << endl;
         yLabel -= stepScale;
     }
-    printChartHF(yLabelBuffer, false);
+    printChartHead(yLabelBuffer, false);
+    printChartFoot(yLabelBuffer, true);
+    printChartFoot(yLabelBuffer, false);
 }
+
+void printData () {
+
+
+}
+
+
+//==============================
 
 int main() {
 

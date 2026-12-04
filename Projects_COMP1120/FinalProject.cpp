@@ -28,6 +28,8 @@ const int _chart_width = _chart_height * _chart_width_mult;
 const int _score_count_length = 20;
 //Buffer for y axis data labels. Move to global getInt to auto set from max label length?
 const int _y_label_buffer = 6;
+//Accuracy placeholder value?
+const double _sd_acc = 0.05;
 //REMINDER: DO NOT SET TEXT ATTRIBUTE IN STREAM TO AVOID BOOL RETURN VALUE CAUGHT IN STREAM OUTPUT.
 HANDLE hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
 
@@ -81,6 +83,15 @@ void fillArray (int inputArray[], int arrLength, int ranMin, int ranMax) {
         inputArray[i] = dynRandom(ranMin, ranMax);
     }
 }
+
+//Return absolute value of input.
+double absolute (double input) {
+    if (input < 0) {
+        input *= -1;
+    }
+    return input;
+}
+
 
 /* TODO:
  * Create function to return state of whether data set mathces the 1-2-3 distribution range from mean.
@@ -221,6 +232,37 @@ double getMean (int inputArray[], int arrLength) {
     return total / static_cast<double>(arrLength);
 }
 
+//Return median of int array. MUST BE SORTED.
+double getMedian (int inputArray[], int arrLength) {
+
+    double median;
+
+    //Find median.
+    if (arrLength % 2 == 0) {
+        median = (inputArray[arrLength / 2 - 1] + inputArray[arrLength / 2]) / 2.0;
+    } else {
+        median = inputArray[arrLength / 2];
+    }
+    return median;
+}
+
+/**
+ * Should be called only after verifying data is not flat or bi-modal.
+ * @return Return whether data the values are pulled from is skewed or symmetrical.
+ */
+string getSkew (double median, double mean, double sd) { //Change to get bias to test for all distributions?
+
+    if (sd * _sd_acc > absolute(mean - median)) {
+        return "symm";
+    }
+    if (median > mean) {
+        return "negative";
+    }
+    if (median < mean) {
+        return "positive";
+    }
+}
+
 /**
  * Pass an int array to calculate SD and S^2 of its elements. Requires the array's mean.
  * @param returnSD: Returns the SD when true, else returns the variance.
@@ -243,15 +285,64 @@ double getSD (int inputArray[], int arrLength, double mean, bool returnSD) {
     return sum;
 }
 
-bool isNormal (int scoreCounts[], int arrLength, double sd, int sdConst) {
+/**
+ * Calculates data grouping for the SD 68/95/99.7 rule.
+ * @param inputArray Pass a SORTED (ascending) data set array, NOT score counts.
+ * @param sd Standard Deviation of the DATA SET array, NOT score counts.
+ * @param mean Mean of the passed array's elements.
+ * @return True if SD fits the graphed data.
+ */
+bool isNormal (int inputArray[], int arrLength, double sd, double mean) {
 
-    if (sdConst < 1 || sdConst > 3) {
-        cout << endl << endl;
-        cout << "OUT OF RANGE EXCEPTION: isNormal --> sdConst range 1-3!\n\n";
-        return false;
+    //TODO 2: Improve efficiency.
+
+    bool threshold = false;
+    //Reduced SD thresholds slightly since data set is small, and nature of small ASCII chart introduces some error.
+    //Revert? Unnecessary?
+    const float sd68 = 0.65;
+    const float sd95 = 0.92;
+    const float sd99 = 0.967;
+    double localMean;
+    double median;
+    int sd68Count, sd95Count, sd99Count;
+    sd68Count = 0, sd95Count = 0, sd99Count = 0;
+    int indexLeft, indexRight; //Find better way to count range?
+
+    //Check thresholds for SD.
+    for (int i = 0; i < arrLength; i++) {
+        if (absolute(mean - inputArray[i]) <= sd) {
+            sd68Count++;
+        } else if (absolute(mean - inputArray[i]) <= sd * 2.0) {
+            sd95Count++;
+        } else if (absolute(mean - inputArray[i]) <= sd * 3.0) {
+            sd99Count++;
+        }
     }
 
+    //Verify if all values fit.
+    if (sd68Count / static_cast<double>(arrLength) >= sd68) {
+        if (sd95Count / static_cast<double>(arrLength) >= sd95) {
+            if (sd99Count / static_cast<double>(arrLength) >= sd99) {
+                threshold = true;
+            }
+        }
+    }
 
+    //Thanks stackoverflow, I have no idea wtf any of this means. Also calculus apparently.
+    /* SKEW CHECK (should be +- 0.5):
+     *
+     * (x - m)^3 / SD^3
+     *
+     * TAIL CHECK (should e +- 1.0):
+     *
+     * [(x - m)^4 / SD^4] - 3
+     */
+
+    /*
+     * 1 SD (44.95 to 65.05)
+     * 2 SD (34.90 to 75.10)
+     * 3 SD (24.85 to 85.15)
+     */
 }
 
 
@@ -347,14 +438,15 @@ void printChartElement (bool isLabelRow, bool validElement) {
 /**
  * Print a table containing statistics values from the graphed data.
  */
-void printData (int min, int max, double mean, int n, double variance, double sd, bool isNormal) {
+void printData (int min, int max, double mean, double median, int n, double variance, double sd, bool isNormal, string skew) {
 
     //Lotta bullshit to align this.
     int strL = 0;
     const int dataBuffer = 9;
-    const int _labels_length = 7;
+    const int _labels_length = 9;
     int borderBuffer = dataBuffer + 4;
-    string labels[_labels_length] = {"Minimum", "Maximum", "Mean", "N", "Variance", "Standard Deviation", "Normally Distributed"};
+    string labels[_labels_length] =
+        {"Minimum", "Maximum", "Mean", "Median", "N", "Variance", "Standard Deviation", "Normally Distributed", "Skew"};
     for (string n : labels) {
         if (strL < n.length()) {
             strL = n.length();
@@ -376,13 +468,17 @@ void printData (int min, int max, double mean, int n, double variance, double sd
                 break;
             case 2: cout << format("|{:>{}.2f} |", mean, dataBuffer) << endl;
                 break;
-            case 3: cout << format("|{:>{}} |", n, dataBuffer) << endl;
+            case 3: cout << format("|{:>{}.2f} |", median, dataBuffer) << endl;
                 break;
-            case 4: cout << format("|{:>{}.2f} |", variance, dataBuffer) << endl;
+            case 4: cout << format("|{:>{}} |", n, dataBuffer) << endl;
                 break;
-            case 5: cout << format("|{:>{}.2f} |", sd, dataBuffer) << endl;
+            case 5: cout << format("|{:>{}.2f} |", variance, dataBuffer) << endl;
                 break;
-            case 6: cout << format("|{:>{}} |", isNormal, dataBuffer) << endl;
+            case 6: cout << format("|{:>{}.2f} |", sd, dataBuffer) << endl;
+                break;
+            case 7: cout << format("|{:>{}} |", isNormal, dataBuffer) << endl;
+                break;
+            case 8: cout << format("|{:>{}} |", skew, dataBuffer) << endl;
                 break;
             default: cout << "SWITCH FAIL" << endl;
         }
@@ -439,23 +535,81 @@ void printChart (int scoreCounts[], double stepScale, int scaleMax) {
 
 int main() {
 
-    int testArray[12] = {0,1,5,7,8,11,50,52,53,49,96,100};
-    int dataSet[50] = {};
-    sortArray(dataSet, 50);
+    const int arrayL = 120;
+    int testArray[arrayL] = { //Test symmetric
+        55, 56, 35, 36, 37, 38, 39, 40, 40, 41,
+        42, 42, 43, 43, 44, 44, 44, 45, 45, 46,
+        46, 46, 47, 47, 47, 48, 48, 48, 49, 49,
+        49, 50, 50, 50, 50, 51, 51, 51, 51, 52,
+        52, 52, 48, 28, 53, 53, 54, 54, 54, 54,
+        56, 56, 56, 56, 57, 57, 57, 57, 58, 58,
+        58, 59, 59, 59, 59, 55, 58, 53, 54, 61,
+        61, 61, 62, 62, 62, 63, 63, 63, 64, 64,
+        64, 65, 65, 66, 66, 66, 67, 67, 68, 68,
+        69, 70, 70, 71, 72, 73, 74, 75, 77, 48,
+        60, 65, 62, 55, 66, 68, 55, 52, 51, 63,
+        48, 49, 56, 57, 58, 59, 64, 65, 35, 80
+
+        //test left skew
+        // 26, 29, 32, 34, 36, 38, 40, 42, 44, 46,
+        // 48, 49, 51, 52, 54, 55, 56, 57, 58, 59,
+        // 60, 61, 62, 63, 63, 64, 65, 65, 66, 66,
+        // 67, 67, 68, 68, 69, 69, 70, 70, 70, 71,
+        // 71, 71, 72, 72, 72, 72, 73, 73, 73, 73,
+        // 74, 74, 74, 74, 75, 75, 75, 75, 75, 76,
+        // 76, 76, 76, 76, 77, 77, 77, 77, 77, 78,
+        // 78, 78, 78, 78, 79, 79, 79, 79, 79, 80,
+        // 80, 80, 80, 80, 81, 81, 81, 81, 82, 82,
+        // 82, 82, 83, 83, 83, 84, 84, 84, 85, 85
+
+        //test right skew
+        // 25, 25, 26, 26, 26, 27, 27, 27, 28, 28,
+        // 28, 28, 29, 29, 29, 29, 30, 30, 30, 30,
+        // 30, 31, 31, 32, 32, 32, 32, 41, 45, 46,
+        // 32, 33, 33, 33, 33, 33, 34, 34, 34, 34,
+        // 34, 36, 36, 36, 87, 86, 92, 91, 85, 86,
+        // 37, 37, 37, 37, 38, 38, 38, 38, 39, 39,
+        // 39, 41, 41, 41, 42, 42, 43, 51, 25, 32,
+        // 43, 44, 44, 45, 45, 46, 47, 47, 48, 49,
+        // 50, 51, 52, 53, 54, 55, 56, 58, 59, 61,
+        // 62, 64, 66, 68, 70, 72, 74, 76, 78, 84
+    };
+    //int testArray2[1000] = {};
+    //fillArray(testArray2, 1000, 25, 95);
+    sortArray(testArray, arrayL);
     int scoreCounts[_score_count_length] = {};
 
-    genData(testArray, 12, scoreCounts);
+    genData(testArray, arrayL, scoreCounts);
 
-    int max = getMinMax(scoreCounts, 20, true);
-    cout << max << endl;
+    double mean = getMean(testArray, arrayL);
+    double median = getMedian(testArray, arrayL);
+    double sd = getSD(testArray, arrayL, mean, true);
+    int max = getMinMax(scoreCounts, _score_count_length, true);
     double step = getStepScale(max);
-    cout << step << endl;
     printChart(scoreCounts, step, max);
+    //cout << getSkew(median, mean, SD) << endl;
+    //cout << absolute(mean - median) << endl;
 
     //int testi[8] = {23,25,28,22,26,24,27,21};
     //cout << getSD(testi,8,24.5, true);
 
-    printData(5, 85, 23.4, 28, 6, 2.1945, false);
+    printData(5, max, mean, median, arrayL, 6, sd, false, "positive");
+
+    //DELETE TESTING:
+    cout << "DEBUG:" << endl;
+    int sd68Count = 0;
+    int sd95Count = 0;
+    int sd99Count = 0;
+    for (int i = 0; i < arrayL; i++) {
+        if (absolute(mean - testArray[i]) <= sd) {
+            sd68Count++;
+        } else if (absolute(mean - testArray[i]) <= sd * 2.0) {
+            sd95Count++;
+        } else if (absolute(mean - testArray[i]) <= sd * 3.0) {
+            sd99Count++;
+        }
+    }
+    cout << sd68Count / 120.0 << endl << sd95Count / 120.0 << endl << sd99Count / 120.0 << endl;
 
     return 0;
 }
